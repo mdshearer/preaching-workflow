@@ -87,6 +87,8 @@ The `scripts/` folder holds an **optional** on-demand Notion sync. Notion become
 
 All take a reflection folder and a required `--parent <page-id>`.
 
+**Wrong-parent guard.** Because `--parent` is retyped or repasted on every run, and a wrong id is *not* a harmless no-op — the stage sub-pages under that page are matched by title and overwritten in place — the writing scripts refuse to run when `--parent` disagrees with the parent recorded in the folder's `.notion-sync.json`. Override with `--force-parent` when a reflection has genuinely moved. `notion_review.py` warns instead of refusing, since reading the wrong page costs a confusing diff, not content. A folder with no manifest yet (a first push) has nothing to check against, so **the first push of a new reflection is still the run to double-check.**
+
 - **`notion_review.py`** — **read-only review brief; run this first when the preacher says they've edited or commented on Notion.** Per stage it shows a text diff of the Notion page against the repo file *and* every comment with its anchored text. Writes nothing. This is the review-and-discuss step *before* any sync. (The `review-reflection` skill encodes the discipline for reading its output without losing a comment.)
 - **`notion_push.py`** — seed/overwrite: repo → Notion. Each reflection = one parent page; `NN-*.md` stage files become sub-pages titled `01 — Brief`, `02 — Devotional`, … Updates each matching sub-page **in place** (same page id, URL, position). Re-baselines the `.notion-sync.json` manifest for every pushed stage.
 - **`notion_sync.py`** — two-way, **last-edit-wins with a conflict stop**. A `.notion-sync.json` manifest records the in-sync baseline so it knows which side changed. Only repo changed → push; only Notion changed → pull; **both changed → CONFLICT, skipped** until rerun with `--force-repo` / `--force-notion`. First use on an already-pushed reflection: `--init` to record the baseline without moving content. The pull direction is **lossy** (flattens nested list indentation) — the repo is canonical, prefer push.
@@ -94,8 +96,8 @@ All take a reflection folder and a required `--parent <page-id>`.
 
 ```
 python3 scripts/notion_review.py   <folder> --parent <id> [--stage 02] [--context N]
-python3 scripts/notion_push.py     <folder> --parent <id> [--stage 02] [--dry-run]
-python3 scripts/notion_sync.py     <folder> --parent <id> [--stage 02] [--init] [--force-repo|--force-notion] [--dry-run]
+python3 scripts/notion_push.py     <folder> --parent <id> [--stage 02] [--force-parent] [--dry-run]
+python3 scripts/notion_sync.py     <folder> --parent <id> [--stage 02] [--init] [--force-repo|--force-notion] [--force-parent] [--dry-run]
 python3 scripts/notion_comments.py          --parent <id> [--stage 02]
 ```
 

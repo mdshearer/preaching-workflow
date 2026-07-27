@@ -36,7 +36,7 @@ from pathlib import Path
 
 from notion_push import (
     STAGE_TITLES,
-    create_page, file_hash, get_token, load_manifest, md_hash,
+    check_parent, create_page, file_hash, get_token, load_manifest, md_hash,
     notion_pages_by_title, page_last_edited, page_to_markdown,
     push_stage, save_manifest, stage_baseline,
 )
@@ -109,6 +109,8 @@ def main() -> None:
                     help="on conflict, repo wins")
     ap.add_argument("--force-notion", action="store_true",
                     help="on conflict, Notion wins")
+    ap.add_argument("--force-parent", action="store_true",
+                    help="sync even though --parent differs from the folder's manifest")
     ap.add_argument("--init", action="store_true",
                     help="record current repo+Notion as the in-sync baseline, "
                          "moving no content (use right after a fresh push)")
@@ -118,6 +120,10 @@ def main() -> None:
     folder = Path(args.folder)
     if not folder.is_dir():
         sys.exit(f"Not a directory: {folder}")
+
+    # --dry-run included on purpose: a dry run should show the refusal the
+    # real run would hit, not quietly downgrade it to a warning.
+    check_parent(folder, args.parent, args.force_parent)
 
     token = get_token()
     manifest = load_manifest(folder)

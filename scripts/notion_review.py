@@ -29,7 +29,7 @@ import argparse
 import difflib
 import sys
 
-from notion_push import STAGE_TITLES, get_token
+from notion_push import STAGE_TITLES, check_parent, get_token
 from notion_sync import notion_pages_by_title, page_to_markdown
 from notion_comments import collect_page_comments, render_records
 
@@ -66,6 +66,8 @@ def main() -> None:
     folder = Path(args.folder)
     if not folder.is_dir():
         sys.exit(f"Not a directory: {folder}")
+
+    check_parent(folder, args.parent, writing=False)
 
     token = get_token()
     pages = notion_pages_by_title(token, args.parent)
