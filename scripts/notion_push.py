@@ -324,6 +324,53 @@ def load_manifest(folder: Path) -> dict:
     return {"parent": None, "stages": {}}
 
 
+def normalise_id(page_id: str) -> str:
+    """Notion page ids travel with and without hyphens; compare the raw hex."""
+    return page_id.strip().replace("-", "").lower()
+
+
+def parent_mismatch(recorded: str | None, parent: str) -> bool:
+    """True when this folder has been pushed before, to a different page."""
+    if not recorded:
+        return False
+    return normalise_id(recorded) != normalise_id(parent)
+
+
+def check_parent(folder: Path, parent: str, force: bool = False,
+                 writing: bool = True) -> None:
+    """Refuse to write a folder's stages onto a page it wasn't pushed to before.
+
+    --parent is required on every run, so the id is re-pasted every time, and a
+    wrong one is not a harmless no-op: stage sub-pages under *that* page are
+    matched by title and overwritten in place. A push then re-baselines the
+    manifest to the wrong page, so the mistake is also recorded as correct.
+    Nothing else in the process would catch it.
+
+    The manifest already records the parent every previous run used, so the
+    check is free. Read-only callers warn rather than exit — a mismatch there
+    costs a confusing diff, not content.
+    """
+    recorded = load_manifest(folder).get("parent")
+    if not parent_mismatch(recorded, parent):
+        return
+    detail = (f"{folder} was last synced to parent {recorded}\n"
+              f"  but --parent says {parent}")
+    if not writing:
+        print(f"WARNING: {detail}\n"
+              f"  Reading the wrong page will produce a meaningless diff.\n")
+        return
+    if force:
+        print(f"WARNING: {detail}\n"
+              f"  Proceeding because --force-parent was given.\n")
+        return
+    sys.exit(
+        f"Refusing to write: {detail}\n"
+        f"  Writing to the wrong parent overwrites that reflection's stage\n"
+        f"  sub-pages in place. If the id is right and the reflection has\n"
+        f"  genuinely moved, re-run with --force-parent."
+    )
+
+
 def save_manifest(folder: Path, m: dict) -> None:
     (folder / MANIFEST).write_text(json.dumps(m, indent=2) + "\n")
 
@@ -572,12 +619,18 @@ def main() -> None:
     ap.add_argument("--parent", required=True,
                     help="Notion parent page id (share the page with your integration first)")
     ap.add_argument("--stage", help="only this stage, e.g. 03 (updates just that sub-page in place)")
+    ap.add_argument("--force-parent", action="store_true",
+                    help="push even though --parent differs from the folder's manifest")
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
 
     folder = Path(args.folder)
     if not folder.is_dir():
         sys.exit(f"Not a directory: {folder}")
+
+    # --dry-run included on purpose: a dry run should show the refusal the
+    # real run would hit, not quietly downgrade it to a warning.
+    check_parent(folder, args.parent, args.force_parent)
 
     artifacts = []
     for f in sorted(folder.glob("[0-9][0-9]-*.md")):

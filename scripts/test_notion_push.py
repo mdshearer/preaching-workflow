@@ -1,6 +1,7 @@
 """Unit tests for in-place push + dispatch, using a recording fake for the
 Notion API so no network is touched."""
 import unittest
+from pathlib import Path
 from unittest import mock
 
 import notion_push
@@ -80,6 +81,48 @@ class ApiRetryTests(unittest.TestCase):
 
         self.assertEqual(result, {"ok": True})
         self.assertEqual(calls["n"], 2)  # one reset, one success
+
+
+class ParentGuardTests(unittest.TestCase):
+    """The guard that stops a folder being pushed onto another reflection's page."""
+
+    def test_no_recorded_parent_is_not_a_mismatch(self):
+        # First push of a new reflection: nothing to compare against.
+        self.assertFalse(notion_push.parent_mismatch(None, "abc"))
+        self.assertFalse(notion_push.parent_mismatch("", "abc"))
+
+    def test_same_parent_is_not_a_mismatch(self):
+        self.assertFalse(notion_push.parent_mismatch("abc-def", "abc-def"))
+
+    def test_hyphenation_and_case_are_ignored(self):
+        # Notion hands out ids both ways; only the hex matters.
+        self.assertFalse(notion_push.parent_mismatch(
+            "3aa76112-d1e7-81da-b794-ef098196a1d9",
+            "3AA76112D1E781DAB794EF098196A1D9"))
+
+    def test_different_parent_is_a_mismatch(self):
+        self.assertTrue(notion_push.parent_mismatch("aaa", "bbb"))
+
+    def test_check_parent_exits_when_writing_to_a_different_page(self):
+        with mock.patch.object(notion_push, "load_manifest",
+                               return_value={"parent": "aaa"}):
+            with self.assertRaises(SystemExit):
+                notion_push.check_parent(Path("folder"), "bbb")
+
+    def test_check_parent_allows_the_recorded_page(self):
+        with mock.patch.object(notion_push, "load_manifest",
+                               return_value={"parent": "aaa"}):
+            notion_push.check_parent(Path("folder"), "aaa")  # no raise
+
+    def test_force_parent_overrides(self):
+        with mock.patch.object(notion_push, "load_manifest",
+                               return_value={"parent": "aaa"}):
+            notion_push.check_parent(Path("folder"), "bbb", force=True)
+
+    def test_read_only_caller_warns_instead_of_exiting(self):
+        with mock.patch.object(notion_push, "load_manifest",
+                               return_value={"parent": "aaa"}):
+            notion_push.check_parent(Path("folder"), "bbb", writing=False)
 
 
 if __name__ == "__main__":
