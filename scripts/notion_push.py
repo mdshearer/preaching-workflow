@@ -58,6 +58,7 @@ STAGE_TITLES = {
 }
 
 MAX_TEXT = 2000  # Notion rich_text hard limit per chunk
+MAX_RUNS = 100   # Notion hard limit on rich_text elements per block
 MANIFEST = ".notion-sync.json"  # shared with notion_sync
 RATE = 0.5  # polite pause after listing a parent's children
 
@@ -115,6 +116,51 @@ INLINE_RE = re.compile(
 LINK_RE = re.compile(r"\[(.+?)\]\((.+?)\)", re.DOTALL)
 
 
+def _coalesce_runs(runs: list[dict]) -> list[dict]:
+    """Merge adjacent runs that carry identical formatting.
+
+    The inline splitter emits a separate run per markdown span, so a heavily
+    formatted paragraph accumulates runs fast. Most of them are adjacent plain
+    text that only got split because something formatted sat between them.
+    """
+    merged: list[dict] = []
+    for run in runs:
+        if merged:
+            prev = merged[-1]
+            same_ann = prev.get("annotations") == run.get("annotations")
+            same_link = prev["text"].get("link") == run["text"].get("link")
+            fits = len(prev["text"]["content"]) + len(run["text"]["content"]) <= MAX_TEXT
+            if same_ann and same_link and fits:
+                prev["text"]["content"] += run["text"]["content"]
+                continue
+        merged.append(run)
+    return merged
+
+
+def _fit_runs(runs: list[dict]) -> list[dict]:
+    """Force a rich_text array under Notion's 100-element cap.
+
+    Notion rejects the whole request if any block exceeds MAX_RUNS, so a very
+    heavily formatted block (a long blockquote full of bold) fails the push with
+    a validation error that reads like a script bug. Rather than let that
+    happen, flatten formatting from the end of the block until it fits: all the
+    *text* survives, only the emphasis on the tail is lost.
+    """
+    if len(runs) <= MAX_RUNS:
+        return runs
+    for keep in range(MAX_RUNS - 1, -1, -1):
+        head = runs[:keep]
+        tail = "".join(r["text"]["content"] for r in runs[keep:])
+        chunks = [tail[i:i + MAX_TEXT] for i in range(0, len(tail), MAX_TEXT)]
+        if len(head) + len(chunks) <= MAX_RUNS:
+            preview = "".join(r["text"]["content"] for r in runs[:1])[:60]
+            print(f"  ! block exceeded Notion's {MAX_RUNS}-run cap "
+                  f"({len(runs)} runs) — flattened formatting on the tail. "
+                  f"Text is intact. Starts: {preview!r}", file=sys.stderr)
+            return head + [{"type": "text", "text": {"content": c}} for c in chunks]
+    return runs[:MAX_RUNS]
+
+
 def rich_text(text: str) -> list[dict]:
     """Convert a span of markdown to Notion rich_text objects."""
     if not text:
@@ -148,7 +194,7 @@ def rich_text(text: str) -> list[dict]:
             if ann:
                 t["annotations"] = dict(ann)
             out.append(t)
-    return out
+    return _fit_runs(_coalesce_runs(out))
 
 
 def _block(kind: str, text: str, **extra) -> dict:

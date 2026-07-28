@@ -1,5 +1,6 @@
 """Unit tests for in-place push + dispatch, using a recording fake for the
 Notion API so no network is touched."""
+import io
 import unittest
 from unittest import mock
 
@@ -80,6 +81,50 @@ class ApiRetryTests(unittest.TestCase):
 
         self.assertEqual(result, {"ok": True})
         self.assertEqual(calls["n"], 2)  # one reset, one success
+
+
+class RichTextRunCapTests(unittest.TestCase):
+    """Notion rejects any block whose rich_text array exceeds 100 elements.
+
+    A heavily formatted blockquote hits that easily, and the API error names an
+    opaque block index, so it reads like a script bug rather than a limit.
+    """
+
+    def _text_of(self, runs):
+        return "".join(r["text"]["content"] for r in runs)
+
+    def test_adjacent_plain_runs_are_coalesced(self):
+        # The splitter would otherwise emit one run per span either side of the
+        # bold, so plain prose alone could blow the cap.
+        runs = notion_push.rich_text("plain " * 300 + "**bold**")
+        self.assertEqual(len(runs), 2)
+        self.assertEqual(runs[1]["annotations"], {"bold": True})
+
+    def test_heavily_formatted_block_is_capped_without_losing_text(self):
+        md = " ".join(f"**b{i}** plain{i}" for i in range(120))
+        with mock.patch.object(notion_push.sys, "stderr", io.StringIO()) as err:
+            runs = notion_push.rich_text(md)
+        self.assertLessEqual(len(runs), notion_push.MAX_RUNS)
+        self.assertEqual(self._text_of(runs), md.replace("**", ""))
+        self.assertIn("run cap", err.getvalue())
+
+    def test_ordinary_formatting_is_untouched(self):
+        runs = notion_push.rich_text("a **b** c *d*")
+        self.assertEqual(
+            [(r["text"]["content"], r.get("annotations")) for r in runs],
+            [("a ", None), ("b", {"bold": True}),
+             (" c ", None), ("d", {"italic": True})])
+
+    def test_overlong_flattened_tail_still_respects_both_limits(self):
+        # The flattened tail must be re-chunked at MAX_TEXT without pushing the
+        # array back over MAX_RUNS.
+        md = " ".join(f"**b{i}** {'x' * 300}" for i in range(200))
+        with mock.patch.object(notion_push.sys, "stderr", io.StringIO()):
+            runs = notion_push.rich_text(md)
+        self.assertLessEqual(len(runs), notion_push.MAX_RUNS)
+        self.assertTrue(all(len(r["text"]["content"]) <= notion_push.MAX_TEXT
+                            for r in runs))
+        self.assertEqual(self._text_of(runs), md.replace("**", ""))
 
 
 if __name__ == "__main__":
