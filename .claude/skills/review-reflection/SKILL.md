@@ -19,6 +19,12 @@ those.
 `CLAUDE.md`. The export `NOTION_TOKEN` must be set, and the parent page id is
 required as `--parent`.)
 
+**If the feedback you're reviewing is comments on a Google Doc, not Notion**,
+this isn't the tool — see `scripts/gdoc_review.py` and its section in
+`CLAUDE.md` instead. That's the more likely case from stage 05 onward, once
+more than one person is giving feedback: see "Two surfaces" in `CLAUDE.md` for
+why.
+
 ## Procedure
 
 1. **`git pull --ff-only` first** if you work from more than one machine; stage

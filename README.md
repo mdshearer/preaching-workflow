@@ -24,7 +24,7 @@ That's it. No build step, no dependencies for the core workflow. (The optional N
 - **`CLAUDE.md`** — the operational guide: stage flow, what to read at each stage, the optional Notion sync, the onboarding gate.
 - **`frameworks/`** — the voice instrument, the 100-point voice rubric, a synthesis of Darrell Johnson's theology of preaching, blank stage templates, and an example voice profile.
 - **`exemplars/`** — one fully-fictional worked reflection through all seven stages, so you can see the method end-to-end before you run it.
-- **`scripts/`** — optional, on-demand Notion sync (treat Notion as an editing surface while the repo stays canonical).
+- **`scripts/`** — optional, on-demand Notion sync (treat Notion as an editing surface while the repo stays canonical), plus a read-only Google Doc comment reviewer for once collaborators start giving feedback in a Doc.
 - **`.claude/skills/`** — the onboarding interview and the Notion-review discipline.
 
 ## Make it yours

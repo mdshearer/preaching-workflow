@@ -54,6 +54,16 @@ The global collaboration rule. It also lives in the Constitution (Part C). Repea
 
 **05 — Homiletical.** The draft, written for the ear. Structure, breath bites, multi-sensory and interactive elements, closing questions. Read every passage aloud. Anything that catches the tongue catches the ear.
 
+**If anyone besides you is giving feedback on this stage, split it into three files rather than growing one file into four jobs at once (draft, decision log, parked material, feedback tracker).** A single overloaded `05` gets long enough that finding the actual text to read becomes the hard part.
+
+| File | Holds |
+|---|---|
+| `05-homiletical.md` | The artifact — beat structure, each beat's job and budget. Slim. |
+| `homiletical-working-notes.md` | The workbench — the decision log. Off the `[0-9][0-9]-*.md` stage glob on purpose, so it never gets pushed as a stage. |
+| `talk-script.md` | The spoken text alone — the thing you actually read aloud. |
+
+**Key a decision to a beat *slug*, never a beat number.** Beats renumber mid-draft as material moves and sections get inserted, which leaves every earlier "beat 4" ambiguous about which beat 4 it meant. Store identity (`beat-fire`, `beat-turn`), derive position. `gdoc_review.py` (below) enforces the same principle mechanically for Doc comments.
+
 **06 — Voice check (Critic).** Hybrid instrument: voice rubric (100-point) plus four-works check plus the two sermon tests. Produces scoring, identifies 2–3 revision priorities, gives a verdict. The Critic does not rewrite. Details in Constitution Part D.
 
 **07 — Final.** The cut you'll actually preach. Revisions from `06` applied; anything not preached is removed. Often shorter than `05`. Two passes, not one: the **length cut** (to the time budget) and a separate **em-dash thinning pass** for the ear — see Constitution Part A.
@@ -72,7 +82,43 @@ Then open `01-brief.md` and write the occasion. The other files get created as t
 
 Filename convention: `YYYY-MM-DD` = delivery date if known, otherwise expected date; `short-title` = kebab-case, folder-name style (`luke-13-set-free-on-the-sabbath`, not `the-bent-over-woman-and-what-it-means-to-me`).
 
-## Notion as collaboration surface (optional)
+## Two surfaces, if you collaborate: Notion composes, Google Docs collaborates (optional)
+
+If you're the only person touching a reflection, you probably don't need either of these — skip to "Starting a new reflection" above and just edit the files.
+
+If you *do* bring in other people — a mentor, a co-preacher, anyone giving feedback — a pattern shows up worth naming before it surprises you: **Notion sync (below) only works while a reflection is solo.** Stages 01–04 are you and the text, and a bidirectional Notion sync earns its keep there. But feedback rarely arrives as Notion edits — it arrives as comments on a Google Doc, from more than one person, once the draft (stage 05+) goes out for review. At exactly the stage needing the most review, the Notion sync loses its audience, and a second, unsynced copy of the talk quietly starts living in a Doc. Left unwatched, that Doc *becomes* the real final draft while stage `07` in the repo never gets written.
+
+Practical rule: **Notion is the composition surface, the Doc is the collaboration surface.** Don't try to keep the Doc in step with Notion — keep the *repo* in step with both, deliberately, by reading the Doc's comments back into the repo rather than letting the Doc silently diverge.
+
+### `gdoc_review.py` — read-only Google Doc comment review
+
+```
+python3 scripts/gdoc_review.py [folder] [--doc <id|url>] [--against talk-script.md]
+                               [--out doc-review-YYYY-MM-DD.md] [--include-resolved]
+                               [--author NAME] [--context N]
+```
+
+Pulls every comment on a Doc with its anchor text, replies, and resolved flag, and renders them **in document order** — the order a listener meets them, not the order they were written — grouped under the nearest heading. Optionally diffs the Doc body against a repo file (e.g. `talk-script.md`). Writes nothing to the Doc, the repo, or the manifest — it's the read-and-discuss pass that happens *before* you fold anything back in.
+
+- **Doc id comes from the folder's `.gdoc-sync.json`** (`{"document_id": "..."}`), overridable with `--doc`. No global default, deliberately: a bare run in the wrong folder should fail loudly, not guess.
+- **Orphaned anchors get their own section.** If the text a comment was attached to has since been rewritten, the anchor no longer matches. Those are surfaced, never silently dropped or mis-placed — a comment on rewritten text is either already handled or newly important, and you can't tell which without seeing it.
+- **No beat number is stored anywhere.** Identity is the anchor text; position is derived fresh each run, so a beat getting renumbered mid-draft cannot invalidate a review brief already in progress. Same principle as the three-file convention above: store a slug, never a number.
+
+**Setup (one-time, and it's the part that takes real effort):** this script talks to the Drive and Docs REST APIs directly, which means it needs its own Google OAuth credential — nothing is bundled, since that would mean sharing a credential across every user of this template.
+
+1. In [Google Cloud Console](https://console.cloud.google.com/), create or pick a project, then enable the **Google Drive API** and **Google Docs API** (APIs & Services → Library).
+2. APIs & Services → OAuth consent screen → External, add yourself as a test user. (A personal, unpublished app never needs Google's review for this.)
+3. APIs & Services → Credentials → Create credentials → OAuth client ID → application type **Desktop app**. Note the client id and secret.
+4. Run the one-time authorization:
+   ```
+   python3 scripts/gdoc_auth_setup.py --client-id <id> --client-secret <secret>
+   ```
+   This opens a browser, you approve read-only access, and a refresh token is saved to `~/.config/gdoc-review/credentials.json` (outside the repo, never committed). `gdoc_review.py` reads from there automatically on every later run — no browser, no repeated consent.
+5. `pip install requests certifi` if you haven't already (`certifi` matters on python.org Python, which ships no CA bundle).
+
+Environment variables `GDOC_CLIENT_ID` / `GDOC_CLIENT_SECRET` / `GDOC_REFRESH_TOKEN` override the credentials file, if you'd rather manage the credential through your own secrets tooling.
+
+## Notion as composition surface (optional)
 
 The `scripts/` folder holds an **optional** on-demand Notion sync. Notion becomes a genuine editing surface — you write and revise *on the Notion page* so the words are yours — while the repo stays canonical (git history). Nothing auto-runs; you sync only when you ask. **The whole workflow runs fine without Notion** — skip this section entirely if you don't want it.
 
@@ -108,7 +154,7 @@ New reflection → make a Notion parent page, share it with the integration, `no
 ### Tests
 
 ```
-cd scripts && python3 -m unittest test_notion_push test_notion_sync
+cd scripts && python3 -m unittest discover -p "test_*.py"
 ```
 
 ## Layout
@@ -134,9 +180,10 @@ preaching-workflow/
 │   ├── README.md
 │   └── EXAMPLE-luke-13-set-free.md   one fully-fictional reflection through all 7 stages
 │
-├── scripts/                      optional on-demand Notion sync
+├── scripts/                      optional on-demand Notion sync + Doc review
+│   ├── gdoc_review.py · gdoc_auth_setup.py       Google Doc comment review (05+)
 │   ├── notion_review.py · notion_push.py · notion_sync.py · notion_comments.py
-│   └── test_notion_push.py · test_notion_sync.py
+│   └── test_gdoc_review.py · test_notion_push.py · test_notion_sync.py
 │
 ├── .claude/skills/
 │   ├── setup-preacher/           onboarding interview (first-run)
